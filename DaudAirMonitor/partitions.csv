@@ -1,0 +1,10 @@
+# Daud Air Monitor, 16 MB. Keep NVS, OTA selection and the first app at stock offsets.
+# Name,          Type, SubType, Offset,   Size,     Flags
+nvs,             data, nvs,     0x9000,   0x5000,
+otadata,         data, ota,     0xe000,   0x2000,
+app0,            app,  ota_0,   0x10000,  0x600000,
+app1,            app,  ota_1,   0x610000, 0x600000,
+spiffs,          data, spiffs,  0xc10000, 0x3d8000,
+fctry,           data, nvs,     0xfe8000, 0x6000,
+esp_secure_cert, 0x3F, 0,       0xfee000, 0x2000,  encrypted
+coredump,        data, coredump,0xff0000, 0x10000,

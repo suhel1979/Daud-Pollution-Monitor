@@ -1,0 +1,10 @@
+# Arduino build artifacts and personal credentials
+build/
+*.bin
+*.elf
+*.map
+*.log
+.env
+secrets.h
+arduino_secrets.h
+.DS_Store

@@ -1,0 +1,27 @@
+Daud Pollution Monitor — Personal-Use License
+
+Copyright (c) 2027 Suhel Daud. All rights reserved except as expressly granted below.
+
+You may download, copy, install, build, and modify the original Daud
+Pollution Monitor firmware and accompanying original documentation for
+your own personal, non-commercial use.
+
+You may share the original or your modified firmware and original
+documentation for non-commercial purposes, provided that you retain
+this license, preserve the copyright notice and attribution to Suhel Daud,
+and clearly identify any changes you make. You may not sell, commercially
+redistribute, sublicense for commercial use, or include the original
+project or a modified version in a commercial product or paid service
+without prior written permission from the author.
+
+This license applies to the author's original project materials only.
+Third-party components retain their own copyright and license terms;
+nothing here restricts rights granted under those separate licenses.
+The separate 3D-printable enclosure, if supplied, is governed by the
+license specified on its own download page.
+
+THE PROJECT IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+OR IMPLIED, INCLUDING BUT NOT LIMITED TO MERCHANTABILITY, FITNESS FOR
+A PARTICULAR PURPOSE, AND NON-INFRINGEMENT. TO THE MAXIMUM EXTENT
+PERMITTED BY APPLICABLE LAW, THE AUTHOR IS NOT LIABLE FOR DAMAGES
+ARISING FROM THE USE OF THE PROJECT.
