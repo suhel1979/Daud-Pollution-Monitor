@@ -32,7 +32,9 @@ inline bool readBytes(uint8_t addr,uint8_t *dest,size_t n) {
 }
 struct Touch {
     uint8_t address=0;
-    bool down=false;
+    bool down=false, fired=false, cancelled=false;
+    int startX=0,startY=0;
+    Time pressedAt=0,requiredMs=0;
     Time lastPoll=0,lastSeen=0;
     bool readAt(uint8_t a,uint16_t reg,uint8_t *dst,size_t n) {
         Wire.beginTransmission(a);
@@ -51,25 +53,31 @@ struct Touch {
         Serial.println("Touch not detected. Use the serial menu 1-4.");
         return false;
     }
-    bool poll(Time now,int &x,int &y) {
-        if(!address || now-lastPoll<28) return false;
+    // GT911 new-data reports are sampled continuously during contact.
+    // A dashboard action requires 500 ms of uninterrupted, stationary contact.
+    void release(){down=fired=cancelled=false;}
+    bool poll(Time now,int &x,int &y,Time holdMs=0) {
+        if(!address||now-lastPoll<28)return false;
         lastPoll=now;
         uint8_t b[6];
-        if(!readAt(address,0x814e,b,sizeof b) || !(b[0]&0x80)) {
-            if(now-lastSeen>400) down=false;
+        if(!readAt(address,0x814e,b,sizeof b)||!(b[0]&0x80)){
+            if(down&&now-lastSeen>150)release();
             return false;
         }
         writeReg(address,0x814e,true);
         int points=b[0]&15;
-        if(!points || points>5) {down=false; return false;}
-        lastSeen=now;
-        if(down) return false;
-        down=true;
+        if(!points||points>5){release();return false;}
         int u=b[2]+256*b[3],v=b[4]+256*b[5];
-        x=settings::SWAP_XY?v:u; y=settings::SWAP_XY?u:v;
-        if(settings::MIRROR_X) x=799-x;
-        if(settings::MIRROR_Y) y=479-y;
-        return x>=0 && x<800 && y>=0 && y<480;
+        x=settings::SWAP_XY?v:u;y=settings::SWAP_XY?u:v;
+        if(settings::MIRROR_X)x=799-x;
+        if(settings::MIRROR_Y)y=479-y;
+        if(x<0||x>=800||y<0||y>=480){if(down)cancelled=true;return false;}
+        if(down&&now-lastSeen>150)release();
+        lastSeen=now;
+        if(!down){down=true;pressedAt=now;requiredMs=holdMs;startX=x;startY=y;fired=false;cancelled=false;}
+        if(points!=1||abs(x-startX)>16||abs(y-startY)>16)cancelled=true;
+        if(fired||cancelled||now-pressedAt<requiredMs)return false;
+        fired=true;x=startX;y=startY;return true;
     }
 };
 struct Display {

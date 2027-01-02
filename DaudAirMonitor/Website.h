@@ -119,7 +119,7 @@ a{color:var(--blue);text-underline-offset:3px}
 <div id="credit"><span id="description"></span><span id="reporter"></span>
 <span id="provider">Weather by <a rel="noreferrer noopener" target="_blank" href="https://open-meteo.com/">Open-Meteo</a>. <span id="model">Air model by <a rel="noreferrer noopener" target="_blank" href="https://open-meteo.com/en/docs/air-quality-api">Open-Meteo</a> and <a rel="noreferrer noopener" target="_blank" href="https://confluence.ecmwf.int/display/CKB/CAMS%2BRegional%3A%2BEuropean%2Bair%2Bquality%2Banalysis%2Band%2Bforecast%2Bdata%2Bdocumentation">CAMS</a>.</span><span id="station">Station feed via the <a rel="noreferrer noopener" target="_blank" href="https://aqicn.org/">World Air Quality Index project</a>.</span></span>
 </div></section>
-<section id="trend"><div class="row"><div><h2>Last hour</h2><div class="sub" id="unit"></div></div>
+<section id="trend"><div class="row"><div><h2>Last 24 hours</h2><div class="sub" id="unit"></div></div>
 <div id="buttons" role="group" aria-label="Select trend"><button data-trend="0" aria-pressed="true">PM2.5</button><button data-trend="1">PM10</button><button data-trend="2">CO₂</button></div></div>
 <svg id="plot" height="174" role="img" aria-label="Hourly trend"></svg>
 <div id="hint"></div></section>
@@ -192,22 +192,22 @@ function plot(){
  const obj=$('plot'),w=Math.max(obj.clientWidth,228),l=46,r=w-9,b=143,h=127;
  const values=(last.history||[])[active]||[],present=values.filter(finite),color=seriesInk[active];
  const max=Math.max(active===2?500:10,...present),step=active===2?200:max<50?10:max<200?20:100,top=Math.ceil(max/step)*step;
- $('unit').textContent=series[active]+' · 1 min average · '+(active===2?'ppm':'µg/m³');
+ $('unit').textContent=series[active]+' · 5 min bins · '+(active===2?'ppm':'µg/m³');
  let s='',p='',u,v,link=false;
  for(let j=0;j<=2;j++){
    let y=b-j*h/2;
    s+=line('M'+l+' '+y+'H'+r,track,1)+txt(l-10,y+4,top*j/2,12,muted,500,'end')
  }
- s+=txt(l,169,'60 min ago',12,muted,500,'start')+txt((l+r)/2,169,'30 min',12,muted,500)+txt(r,169,'Now',12,muted,500,'end');
+ s+=txt(l,169,'24 h ago',12,muted,500,'start')+txt((l+r)/2,169,'12 h ago',12,muted,500)+txt(r,169,'Now',12,muted,500,'end');
  values.forEach((value,j)=>{
    if(!finite(value)){link=false;return}
-   u=l+j*(r-l)/59;v=b-value/top*h;p+=(link?'L':'M')+u+','+v;
+   u=l+j*(r-l)/Math.max(1,values.length-1);v=b-value/top*h;p+=(link?'L':'M')+u+','+v;
    if(!link)s+=dot(u,v,2.2,color);link=true
  });
  if(p)s+=line(p,color,2.7)+dot(u,v,5,color)+dot(u,v,2,ink);
  else s+=txt((l+r)/2,82,last.state==='Offline'?'Offline':'Waiting for a full minute',13,muted,500);
  obj.setAttribute('viewBox','0 0 '+w+' 174');obj.innerHTML=s;
- obj.setAttribute('aria-label',series[active]+', '+present.length+' completed minutes'+(present.length?', range '+num(Math.min(...present),1)+' to '+num(Math.max(...present),1):''));
+ obj.setAttribute('aria-label',series[active]+', '+present.length+' five-minute bins'+(present.length?', range '+num(Math.min(...present),1)+' to '+num(Math.max(...present),1):''));
  $('hint').classList.toggle('show',!!last.flags);
  $('hint').textContent=last.flags?'Check sensor. Device status 0x'+last.flags.toString(16).toUpperCase():'';
  document.querySelectorAll('#buttons button').forEach((e,i)=>e.setAttribute('aria-pressed',String(i===active)))

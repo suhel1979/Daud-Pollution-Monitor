@@ -11,7 +11,9 @@ smart-home integration.
 
 ## Download and build
 
-**[Download firmware v1.5](downloads/Daud_Pollution_Monitor_v1.5.zip?raw=true)**
+**[Download firmware v1.6](downloads/Daud_Pollution_Monitor_v1.6.zip?raw=true)**
+
+[Previous firmware v1.5](downloads/Daud_Pollution_Monitor_v1.5.zip?raw=true)
 
 Extract the ZIP, keep the complete **DaudAirMonitor** folder together, and
 open `DaudAirMonitor.ino` in Arduino IDE. No programming is necessary.
@@ -24,10 +26,31 @@ through the author's MakerWorld project.
 
 - Live PM1.0, PM2.5, PM4.0, PM10, CO₂, temperature, humidity, VOC and NOx indices
 - Large indoor AQI dashboard with Indian (CPCB) and US (EPA) calculations
-- Color-coded indicators, flashing red indoor cards, and trend graphs
+- Color-coded indicators, steady red indoor AQI, flashing individual indoor sensor warnings, and 24-hour trend graphs
 - Optional WAQI, data.gov.in/CPCB and Open-Meteo outdoor AQI
 - Wi-Fi, local password-protected dashboard and Apple Home/Matter are opt-in
 - Configurable display brightness, sleep, night schedule and bedside clock
+- PIN-protected touchscreen settings and half-second dashboard presses
+
+## What's new in v1.6
+
+- If configured home Wi-Fi is unexpectedly lost, the outdoor panel is held for
+  up to five minutes and then hidden. Indoor monitoring continues; the outdoor
+  panel returns when Wi-Fi reconnects. Manually disabling Wi-Fi hides it
+  immediately.
+- Hold actionable main-screen icons and readings for at least 0.5 seconds to
+  navigate. The main-screen clock is display-only.
+- Settings requires a four-digit PIN (initial PIN **1234**). Change it in
+  **Settings → Device → Settings PIN**; it persists across restarts.
+  The touchscreen PIN is separate from the browser password.
+- Red or more severe indoor AQI stays solid red. Individual elevated indoor
+  sensor cards continue blinking; outdoor readings do not blink.
+- Trends retain up to 24 hours of one-minute averages in RAM (displayed as
+  five-minute bins). History starts fresh on restart or power loss.
+
+The Arduino IDE configuration is unchanged from v1.5. Keep **Erase All Flash
+Before Upload** disabled to retain saved preferences. Host simulations passed;
+hardware flashing and live-device verification remain the user's next step.
 
 ## Required hardware
 
@@ -92,8 +115,9 @@ turn on Wi-Fi in **Settings → Connectivity**, then use
 - [Register for a data.gov.in API key](https://data.gov.in/).
 - Open-Meteo is optional and supplies labeled modeled estimates.
 
-Enter your own keys. Firmware v1.5 shows saved keys in full on the physical
-device so that you can verify and edit them. Keep the unit physically secure
+Enter your own keys. Firmware v1.6 shows saved keys in full inside the PIN-protected
+physical settings so that you can verify and edit them. Change the default PIN
+and keep the unit physically secure
 and do not share screenshots containing keys. The local web dashboard does
 not return saved key values. Use it only on a trusted private LAN; do not
 port-forward its HTTP server.

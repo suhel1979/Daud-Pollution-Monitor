@@ -5,6 +5,10 @@
 #include <stdio.h>
 #include <string.h>
 #include "Settings.h"
+#include <stdlib.h>
+#if defined(ARDUINO_ARCH_ESP32)
+#include <esp_heap_caps.h>
+#endif
 
 namespace room {
 using Time = uint64_t;   // milliseconds since boot
@@ -152,8 +156,8 @@ struct View {
         dominant=(a==b ? -1 : a>b ? int(PM25) : int(PM10));
     }
 };
-// One completed bucket for each of the last 60 minutes. Missing minutes are gaps.
-// No flash writes. Each series needs at least 30 valid samples in a minute.
+// Last 24 hours of completed 1-minute averages, in volatile PSRAM.
+// No flash writes. Timestamped slots prevent stale values after gaps.
 struct Minute {
     Time minute=0;
     double sum[FIELDS]={};
@@ -161,21 +165,55 @@ struct Minute {
     float value(int k) const { return n[k]>=30 ? float(sum[k]/n[k]) : NAN; }
 };
 struct History {
-    Minute slots[61];
-    void add(Time now, const Values &raw) {
-        Time t=now/60000;
-        Minute &s=slots[t%61];
-        if (s.minute!=t) { s=Minute{}; s.minute=t; }
-        // Preserve the first three indices used by the web dashboard.
-        const int ids[]={PM25,PM10,CO2,TEMP,RH,NOX,VOC,PM1,PM4};
-        for(int j=0;j<FIELDS;++j) if (isfinite(raw[ids[j]])) { s.sum[j]+=raw[ids[j]]; ++s.n[j]; }
+    static constexpr int minutes=1440, graphStep=5, graphPoints=minutes/graphStep;
+    struct Record { uint32_t minute; float values[FIELDS]; };
+    Record *slots=nullptr;
+    Minute current;
+    bool attempted=false, active=false;
+    History()=default;
+    History(const History&)=delete;
+    History& operator=(const History&)=delete;
+    ~History(){free(slots);}
+    bool begin(){
+        if(attempted)return slots!=nullptr;
+        attempted=true;
+#if defined(ARDUINO_ARCH_ESP32)
+        slots=static_cast<Record*>(heap_caps_malloc(sizeof(Record)*minutes,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
+#else
+        slots=static_cast<Record*>(malloc(sizeof(Record)*minutes));
+#endif
+        if(slots)for(int i=0;i<minutes;++i)slots[i].minute=UINT32_MAX;
+        return slots!=nullptr;
     }
-    float at(Time now, int column, int series) const {
-        Time end=now/60000;
-        if (column<0 || column>=60 || series<0 || series>=FIELDS || end<Time(60-column)) return NAN;
-        Time t=end-60+column;
-        const Minute &s=slots[t%61];
-        return s.minute==t ? s.value(series) : NAN;
+    void add(Time now,const Values &raw){
+        if(!begin())return;
+        const Time t=now/60000;
+        if(!active||current.minute!=t){
+            if(active){
+                Record &r=slots[current.minute%minutes];
+                r.minute=uint32_t(current.minute);
+                for(int j=0;j<FIELDS;++j)r.values[j]=current.value(j);
+            }
+            current=Minute{};current.minute=t;active=true;
+        }
+        const int ids[]={PM25,PM10,CO2,TEMP,RH,NOX,VOC,PM1,PM4};
+        for(int j=0;j<FIELDS;++j)if(isfinite(raw[ids[j]])){current.sum[j]+=raw[ids[j]];++current.n[j];}
+    }
+    float at(Time now,int column,int series)const{
+        const Time end=now/60000;
+        if(!slots||column<0||column>=minutes||series<0||series>=FIELDS||end<Time(minutes-column))return NAN;
+        const Time t=end-minutes+column;
+        if(active&&current.minute==t)return current.value(series);
+        const Record &r=slots[t%minutes];
+        return r.minute==t?r.values[series]:NAN;
+    }
+    // Five-minute display bins, aligned to the rolling 24-hour window.
+    // Partial bins use available completed minutes; empty bins remain gaps.
+    float graphAt(Time now,int column,int series)const{
+        if(column<0||column>=graphPoints)return NAN;
+        float sum=0;int n=0;
+        for(int i=0;i<graphStep;++i){float v=at(now,column*graphStep+i,series);if(isfinite(v)){sum+=v;++n;}}
+        return n?sum/n:NAN;
     }
 };
 struct Pair { Time when=0; float fine=NAN, coarse=NAN; };

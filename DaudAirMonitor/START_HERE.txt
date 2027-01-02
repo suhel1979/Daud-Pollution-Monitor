@@ -1,4 +1,4 @@
-DAUD POLLUTION MONITOR - FIRMWARE v1.5
+DAUD POLLUTION MONITOR - FIRMWARE v1.6
 Created by Suhel Daud | January 2027
 
 This ZIP is a COMPLETE standalone Arduino sketch, not an incremental update.
@@ -27,24 +27,32 @@ INSTALL
    retry. Restart or power-cycle if needed. Serial Monitor: 115200 baud.
 6. On first boot, Wi-Fi, local web server and Apple Home/Matter are OFF.
    After the splash a two-second Wi-Fi-off notice is displayed.
-   Touch the gear at top right to open Settings. Device > About reports
-   version 1.5. The original 16 MHz initialization and verified 14 MHz
+   Hold the gear at top right for half a second, then enter the default
+   Settings PIN 1234. Device > About reports version 1.6. The original 16 MHz initialization and verified 14 MHz
    runtime configuration remain unchanged.
 
 CONNECTIVITY AND NAVIGATION
   The bottom toolbar has been removed. Top-right icons: Wi-Fi status /
   Connectivity, Trend, Settings. The Wi-Fi icon is blue when joined to
   home Wi-Fi and crossed out when off, connecting, disconnected or in
-  setup hotspot mode. Tap it for detailed connection status.
+  setup hotspot mode. Hold it for 0.5 seconds, then enter the Settings PIN
+  for detailed connection status.
   Each secondary screen has a Home icon.
-  Tap a displayed measurement for its one-hour graph; Reading ranges
-  opens the associated reference ranges. Tap Indoor AQI for all readings.
-  The trend uses completed one-minute averages of valid sensor values
-  (history is RAM-only and clears on restart).
+  Hold any actionable dashboard icon or card for at least 0.5 seconds
+  without moving your finger. Brief touches do not navigate. Menus,
+  keypad and touch-to-wake still respond to normal taps. The clock is
+  display-only; use Settings > Date & Time to change time settings.
+  Hold a displayed measurement for its 24-hour graph; Reading ranges
+  opens the associated reference ranges. Hold Indoor AQI for all readings.
+  The trend retains 1,440 completed one-minute averages for all nine sensor
+  values; the screen and browser display 288 five-minute bins. Missing
+  readings are gaps. History fills gradually, uses PSRAM only, and clears
+  when the monitor restarts or loses power. AQI still uses a one-minute
+  estimate; extending history does not change the AQI formula.
   Settings has six large categories: Display, Connectivity, Air Quality,
   Outdoor Data, Date & Time, and Device.
 
-  Version 1.5 main dashboard: left to right, Temperature, CO2, PM2.5,
+  Version 1.6 main dashboard: left to right, Temperature, CO2, PM2.5,
   PM10, Humidity. NOx is still measured, recorded and accessible in
   Air Quality > All readings (tap it for its graph).
   Each card has a read-only live indicator bar. PM bands follow the
@@ -53,16 +61,26 @@ CONNECTIVITY AND NAVIGATION
   warns for both overly dry and overly humid conditions. The marker
   progresses through equal-width categories (not a linear raw axis).
   Missing or invalid readings show a muted bar without a marker.
-  A live reading at red or more severe (including indoor AQI) flashes
-  its entire indoor card red, alternating with the normal card every
-  second. The value stays readable. Only affected indoor cards flash;
-  no outdoor card, clock or missing reading flashes. This is a display
+  Indoor AQI stays solid red in red or more severe bands, without blinking.
+  Individual indoor readings at red or more severe flash their entire card
+  red, alternating with the normal card every second. No outdoor card,
+  clock or missing reading flashes. This is a display
   warning that uses existing reference bands, not an emergency alarm.
   It stops automatically when that reading falls below red.
   The PM upper-severity segments use progressively darker reds as
   visual cues; the numerical value and AQI dial retain their existing
   AQI category colors. These are informational, not regulatory alarms.
 
+  SETTINGS PIN
+  Default PIN: 1234. Enter it on the touchscreen keypad to enter Settings.
+  Change it in Settings > Device > Settings PIN. Enter the new four-digit
+  PIN twice, then press Enter each time. It is retained across restarts.
+  Settings locks again when leaving Settings, entering sleep, or restarting.
+  The physical PIN is separate from the existing local browser password.
+  This is a casual-access lock, not encrypted or tamper-resistant storage.
+  Change the default PIN. If forgotten, a full flash erase and re-upload
+  restores defaults but destroys saved monitor preferences and pairing data.
+  
   Wi-Fi is disabled initially on a fresh install or upgrade from v1.1.
   Existing v1.2/v1.3 Wi-Fi/web/Matter switches are preserved when updating. Previous
   saved SSID/password, API keys, indoor scale and other settings remain.
@@ -77,6 +95,13 @@ CONNECTIVITY AND NAVIGATION
   The Local web server switch is independent and saved. It can be turned
   on/off without stopping Wi-Fi. Disabling Wi-Fi stops the radio, server,
   outdoor lookups and displayed outdoor data, but retains preferences.
+  If home Wi-Fi drops unexpectedly, the monitor keeps the previous
+  outdoor tile visibly marked Held (when data is available) for up to five
+  minutes. The Wi-Fi icon shows disconnected. If Wi-Fi is still unavailable
+  at five minutes, the dashboard becomes indoor-only. Indoor monitoring
+  continues throughout, and automatic reconnection remains enabled. The
+  outdoor tile returns upon reconnection if an outdoor provider is enabled.
+  Turning Wi-Fi OFF manually skips the grace period.
   When Wi-Fi is enabled again, web service resumes only if its switch is ON.
   Apple Home / Matter is separately opt-in and persistent. Changing it on
   an active Wi-Fi connection uses a controlled restart so the Matter stack
@@ -92,7 +117,7 @@ CONNECTIVITY AND NAVIGATION
 
   Device > Reset monitor settings requires two presses and clears monitor
   NVS preferences (Wi-Fi, web password, API keys, scale, time, display and
-  device name). It does not erase Matter fabric storage; remove/re-pair in
+  device name, and settings PIN, which returns to 1234). It does not erase Matter fabric storage; remove/re-pair in
   Apple Home separately if needed. Physical board LED control was left
   unchanged because an independent safe GPIO for that board was not
   verified; display brightness/sleep controls remain available.
@@ -188,9 +213,14 @@ ON-DEVICE SMOKE TEST
      indoor is US. Both keys keep outdoor India. Remove both, estimates off.
   E. Check Wi-Fi/Trend/Settings icons and all six categories. Verify
      saved keys visible, prefilled edits, and Clear / Back / Save.
-     If a red or worse indoor reading occurs, its card should alternate
-     red/normal once per second. Outdoor readings must not flash. Tap each
-     sensor value for a trend and verify ranges accessible. Test manual
+     Hold an icon for half a second; try a brief touch and touch the clock.
+     Confirm the default PIN, change it, restart, and confirm the changed PIN.
+     Return to Home and verify that Settings requires the PIN again.
+     Turn off the home router (not the monitor Wi-Fi switch), check the
+     Held label and verify indoor-only after five minutes; reconnect.
+     If indoor AQI is in a red or worse band, its card stays solid red.
+     Individual high sensor cards blink red/normal once per second.
+     Outdoor readings must not flash. Hold each sensor value for a 24-hour trend and verify ranges accessible. Test manual
      time, UTC offset, clock format, night schedule and touch-to-wake.
   F. Only if wanted, enable Apple Home; verify controlled restart and
      pairing. Toggle Apple Home off; verify an opt-in preference change
@@ -227,3 +257,14 @@ HOST VERIFICATION (not a hardware flash)
   and uses fresh PM10 if PM2.5 is missing. Shows provider-specific status.
   Both-provider scale, HTTP 403/429, stale/no rows, model fallback,
   complete saved-key rendering and existing integration tests passed.
+
+  v1.6 host checks: settings PIN login, wrong PIN, change/confirmation,
+  persisted PIN data, re-lock on exit and wake; 500 ms dashboard hold,
+  short touch / moved touch rejection and inactive clock; live sensor
+  monitoring during simulated Wi-Fi loss, 5-minute grace expiry and
+  reconnection; steady indoor AQI and blinking individual cards;
+  24-hour minute ring rollover and gaps, 288 five-minute graph bins,
+  valid JSON and browser chart rendering. Existing mocked CPCB, WAQI,
+  API-key, Wi-Fi, web, settings, clock, schedule, Matter and reset checks
+  also passed. Actual board flash, touch feel and live Wi-Fi behavior
+  still need a hardware smoke test.

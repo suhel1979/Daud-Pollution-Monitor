@@ -46,7 +46,29 @@ struct Screen:Canvas {
     int page=0, series=0, field=PM25, rangeBack=1;
     bool usa=true, preferredUSA=true, toggleScale=false;
     Hold hold;
-    enum class SettingsPane : uint8_t { Menu, Display, Schedule, Connectivity, Alerts, Device, DateTime, Location, Measurements, Personalization, About, ApiKeys, DisplayGroup, AirGroup, OutdoorGroup, DeviceGroup, ClockFormat, Reset };
+    // Configured sources do not make an offline outdoor tile visible.
+    bool outdoorOnline=false, outdoorGrace=false;
+    Time outdoorLostAt=0;
+    bool syncOutdoor(Time now,bool online){
+        online=online&&outdoorEnabled();
+        const bool old=outdoorVisible();
+        if(!outdoorEnabled()){outdoorOnline=outdoorGrace=false;}
+        else if(online){outdoorOnline=true;outdoorGrace=false;}
+        else if(outdoorOnline){outdoorOnline=false;outdoorGrace=true;outdoorLostAt=now;}
+        else if(outdoorGrace&&now-outdoorLostAt>=Hold::dwell)outdoorGrace=false;
+        if(!outdoorVisible()&&(page==5||(page==6&&rangeBack==5)))goHome();
+        return old!=outdoorVisible();
+    }
+    bool outdoorVisible()const{return outdoorEnabled()&&(outdoorOnline||outdoorGrace);}
+    enum class SettingsPane : uint8_t { Menu, Display, Schedule, Connectivity, Alerts, Device, DateTime, Location, Measurements, Personalization, About, ApiKeys, DisplayGroup, AirGroup, OutdoorGroup, DeviceGroup, ClockFormat, Reset, ChangePin };
+    // On-device PIN is separate from the browser password. Do not render or log it.
+    char settingsPin[5]="1234", pinInput[5]{}, pinNew[5]{};
+    bool settingsUnlocked=false,pinDirty=false,pinSaveError=false;
+    uint8_t pinStage=0;
+    const char *pinMessage="";
+    SettingsPane pinDestination=SettingsPane::Menu;
+    static bool validPin(const char *p){return p&&strlen(p)==4&&strspn(p,"0123456789")==4;}
+    void lockSettings(){settingsUnlocked=false;memset(pinInput,0,sizeof pinInput);memset(pinNew,0,sizeof pinNew);pinStage=0;pinMessage="";}
     SettingsPane pane=SettingsPane::Menu, personalParent=SettingsPane::DeviceGroup;
     deviceprefs::Options options;
     bool optionsDirty=false,optionsError=false,resetConfirm=false,resetRequest=false;
@@ -61,14 +83,14 @@ struct Screen:Canvas {
         case SettingsPane::Personalization:return personalParent;
         case SettingsPane::Measurements:case SettingsPane::Alerts:return SettingsPane::AirGroup;
         case SettingsPane::Location:case SettingsPane::ApiKeys:return SettingsPane::OutdoorGroup;
-        case SettingsPane::Device:case SettingsPane::About:case SettingsPane::Reset:return SettingsPane::DeviceGroup;
+        case SettingsPane::Device:case SettingsPane::About:case SettingsPane::Reset:case SettingsPane::ChangePin:return SettingsPane::DeviceGroup;
         case SettingsPane::ClockFormat:return SettingsPane::DateTime;
         default:return SettingsPane::Menu;
         }
     }
     void backSettings(){openSettings(parent());}
-    void goHome(){page=0;netUi=0;editor=Editor::None;showCatalog=false;clearSecret();timeEditing=false;}
-    void openTrend(int id=PM25){series=graphFor(id);page=2;}
+    void goHome(){lockSettings();page=0;netUi=0;editor=Editor::None;showCatalog=false;clearSecret();timeEditing=false;}
+    void openTrend(int id=PM25){lockSettings();series=graphFor(id);page=2;}
     void clearSecret(){memset(draft,0,sizeof draft);reveal=false;}
 
     panelprefs::Config prefs;
@@ -91,11 +113,17 @@ struct Screen:Canvas {
     struct Spot { int x,y,w,h; const char *label; int act; char ch; };
     explicit Screen(Color *p):Canvas(p) {}
     void openSettings(SettingsPane destination=SettingsPane::Menu) {
-        page=3;pane=destination;netUi=0;netTop=0;memset(draft,0,sizeof draft);timeEditing=false;
+        if(page!=3||!settingsUnlocked){
+            lockSettings();clearSecret();editor=Editor::None;timeEditing=false;
+            pinDestination=destination;page=7;return;
+        }
+        page=3;pane=destination;pinStage=0;pinMessage="";memset(pinInput,0,sizeof pinInput);memset(pinNew,0,sizeof pinNew);netUi=0;netTop=0;memset(draft,0,sizeof draft);timeEditing=false;
         reveal=false;shift=false;symbols=false;editor=Editor::None;showCatalog=false;restartConfirm=false;clearConfirm=-1;resetConfirm=false;
     }
     bool tap(int x,int y,bool onLan=false, Link *link=nullptr) {
         if(x<0 || x>=800 || y<0 || y>=480) return false;
+        if(page==7){if(y<55&&x>=738){goHome();return true;}return tapPin(x,y,false);}
+        if(page==3&&!settingsUnlocked){openSettings();return true;}
         // Main screen: dedicated Trend and Settings icons; all secondary
         // screens use a Home icon. There is no hidden bottom navigation.
         if(y<55){
@@ -128,9 +156,9 @@ struct Screen:Canvas {
         if(page==2&&y>=416&&y<470&&x>=530){field=graphIds[series];rangeBack=2;page=6;return true;}
         if(page==0) {
             if(y>=mainTop&&y<mainTop+284){
-                if(x>=570&&x<784&&outdoorEnabled()){page=5;return true;}
+                if(x>=570&&x<784&&outdoorVisible()){page=5;return true;}
                 if(x>=346&&x<784){page=1;return true;}
-                if(x>=16&&x<336){openSettings(SettingsPane::DateTime);return true;}
+                // The clock card is deliberately not a touch target.
             }
             if(y>=metricY&&y<metricY+metricH&&x>=16&&x<784){
                 int i=(x-16)/155;
@@ -354,7 +382,7 @@ struct Screen:Canvas {
         const bool station=a && o.scaleFeed(ous)==outdoors::Feed::Station;
         const char *blocked=ous?(o.details[0]?o.details:nullptr):(o.indiaNote[0]?o.indiaNote:nullptr);
         const char *state=!o.enabled?"Outdoor lookup disabled":net.direct?"Join home Wi-Fi to see outdoor data":
-            !net.up?"Waiting for home Wi-Fi":blocked&&!o.place[0]?blocked:!o.now?"Waiting for internet time":
+            !net.up?"Wi-Fi lost · last readings held":blocked&&!o.place[0]?blocked:!o.now?"Waiting for internet time":
             !o.place[0]?"Finding approximate location...":o.place;
         fit(22,93,state,title,text,521);
         right(778,91,o.automatic?"Approximate · IP":"Manual location",body,dim);
@@ -453,7 +481,7 @@ struct Screen:Canvas {
             center(cx,y+48,"Local time",title,dim);
             largeCenter(cx,y+148,"--:--",clocktype::desk,dim,-3);
             center(cx,y+207,timePrefs.manual?"Set manual time":options.wifi?"Waiting for internet time":"Wi-Fi off · set time",body,dim);
-            center(cx,y+239,"Tap to set time",nav,mint);
+            center(cx,y+239,"Settings > Date & Time",nav,mint);
         }
         if(alertMask)center(cx,y+273,alertMask==3?"AQI + CO₂ alert":alertMask==1?"AQI alert":"CO₂ alert",small,gold);
     }
@@ -462,7 +490,7 @@ struct Screen:Canvas {
     static bool warningColor(int c){return c>=guide::Red&&c<=guide::Rose;}
     unsigned indoorWarningMask(const View &v)const{
         if(!v.current)return 0;
-        unsigned mask=warningColor(scoreColor(indoorScore(v)))?1u:0u;
+        unsigned mask=0; // AQI uses a steady warning card; only sensor cards blink.
         for(int i=0;i<5;++i)if(warningColor(guide::reading(v.raw,metricIds[i],usa).color))mask|=2u<<i;
         return mask;
     }
@@ -470,7 +498,7 @@ struct Screen:Canvas {
     static constexpr Time warningHalfPeriod=1000;
     static bool warningPhase(Time now){return (now/warningHalfPeriod)%2==0;}
     void overviewIndoor(const View &v,bool flashing){
-        const int x=346,y=mainTop,w=outdoorEnabled()?214:438,h=284,cx=x+w/2;
+        const int x=346,y=mainTop,w=outdoorVisible()?214:438,h=284,cx=x+w/2;
         const int n=indoorScore(v),col=scoreColor(n);
         const Color c=flashing?text:tone(col);const bool plus=!usa&&n==SEVERE;
         box(x,y,w,h,18,flashing?warningCard:card);center(cx,y+32,"Indoor AQI",title,text);
@@ -574,8 +602,8 @@ struct Screen:Canvas {
     void overviewOutside(const Link &net){
         const auto &o=net.out;const bool ous=outdoorUS();
         const int x=570,y=mainTop,w=214,h=284,cx=677;
-        const bool fresh=o.hasScale(ous);
-        const bool show=!net.direct&&o.enabled&&o.scaleValue(ous)>=0&&(fresh||hold.wide);
+        const bool fresh=outdoorOnline&&o.hasScale(ous);
+        const bool show=!net.direct&&o.enabled&&o.scaleValue(ous)>=0&&(fresh||hold.wide||outdoorGrace);
         const int n=show?o.scaleValue(ous):-1,col=n<0?-1:(ous?guide::outsideAQI(n).color:band(n));
         const Color c=tone(col);
         box(x,y,w,h,18,card);center(cx,y+32,ous?"Outdoor US AQI":"Outdoor India AQI",nav,text);right(x+w-10,y+29,">",nav,dim);
@@ -604,36 +632,36 @@ struct Screen:Canvas {
     }
     void duo(const View &v,const Link &net,Time now){
         const unsigned flashing=warningPhase(now)?indoorWarningMask(v):0;
-        clockCard();overviewIndoor(v,flashing&1u);if(outdoorEnabled())overviewOutside(net);
+        clockCard();overviewIndoor(v,v.current&&warningColor(scoreColor(indoorScore(v))));if(outdoorVisible())overviewOutside(net);
         for(int i=0;i<5;++i)overviewMetric(v,metricIds[i],16+i*155,metricY,148,metricH,true,flashing&(2u<<i));
     }
     void chart(const History &h,Time now) {
         box(16,60,768,344,22,card);
         const char *titles[]={"PM2.5","PM10","CO₂"};Color cols[]={mint,blue,lilac};
         Color c=series<3?cols[series]:mint;
-        char cap[64];snprintf(cap,sizeof cap,"%s · Last hour",guide::name(graphIds[series]));fit(38,106,cap,title,text,316);
+        char cap[64];snprintf(cap,sizeof cap,"%s · Last 24 hours",guide::name(graphIds[series]));fit(38,106,cap,title,text,316);
         for(int i=0;i<3;i++){
             int x=365+137*i;
             if(i==series) box(x,77,125,44,13,mix(card,c,39));
             center(x+63,106,titles[i],nav,i==series?c:dim);
         }
-        float top=series==2?500:10,low=0; int count=0;float vals[60];
-        for(int i=0;i<60;++i){
-            vals[i]=h.at(now,i,series);
+        float top=series==2?500:10,low=0; int count=0;float vals[History::graphPoints];
+        for(int i=0;i<History::graphPoints;++i){
+            vals[i]=h.graphAt(now,i,series);
             if(series==3&&isfinite(vals[i]))vals[i]=custom.displayTemp(vals[i]+custom.offset());
             if(isfinite(vals[i])) {++count; if(vals[i]>top)top=vals[i];if(vals[i]<low)low=vals[i];}
         }
         float step=series==2?100.f:top<50?5.f:top<200?10.f:50.f;
         top=ceilf(top/(step*2))*step*2;low=floorf(low/(step*2))*step*2;
-        char units[64];snprintf(units,sizeof units,"1 min average · %s",series==3?custom.unit():guide::unit(graphIds[series]));print(38,151,units,body,dim);
+        char units[64];snprintf(units,sizeof units,"5 min bins · %s",series==3?custom.unit():guide::unit(graphIds[series]));print(38,151,units,body,dim);
         for(int i=0;i<=2;i++){
             char s[15];format(s,sizeof s,low+(top-low)*(2-i)/2);
             right(95,189+79*i,s,small,dim);fill(110,183+79*i,643,1,track);
         }
         float prev=0,px=0;bool joined=false;
-        for(int j=0;j<60;j++){
+        for(int j=0;j<History::graphPoints;j++){
             if(!isfinite(vals[j])) {joined=false; continue;}
-            float x=110+642.f*j/59,y=341-158*(vals[j]-low)/(top-low);
+            float x=110+642.f*j/(History::graphPoints-1),y=341-158*(vals[j]-low)/(top-low);
             if(joined) line(px,prev,x,y,3,c);
             else disk(x,y,2.5,c);
             prev=y;px=x;joined=true;
@@ -641,10 +669,10 @@ struct Screen:Canvas {
         if(count){disk(px,prev,5,c);disk(px,prev,2,card);}
         else {
             box(169,236,528,51,13,strip);
-            center(433,268,"Waiting for a minute of readings",nav,dim);
+            center(433,268,h.slots?"Waiting for a minute of readings":"History memory unavailable",nav,dim);
         }
-        print(110,380,"60 min ago",small,dim);
-        center(432,380,"30 min ago",small,dim);right(755,380,"Now",small,dim);
+        print(110,380,"24 h ago",small,dim);
+        center(432,380,"12 h ago",small,dim);right(755,380,"Now",small,dim);
         control(530,416,254,49,"Reading ranges");
     }
     int spots(Spot *o, int cap) const {
@@ -926,7 +954,7 @@ struct Screen:Canvas {
     void groupScreen(){
         const char *heading=pane==SettingsPane::DisplayGroup?"Display":pane==SettingsPane::AirGroup?"Air Quality":pane==SettingsPane::OutdoorGroup?"Outdoor Data":"Device";
         settingHead(heading,optionsError?"Save failed":nullptr);
-        const char *labels[4]={},*details[4]={};
+        const char *labels[5]={},*details[5]={};
         if(pane==SettingsPane::DisplayGroup){
             labels[0]="Brightness & sleep";details[0]="Brightness, screen timeout, bedside clock";
             labels[1]="Night schedule";details[1]="Scheduled dimming or screen off";
@@ -943,27 +971,61 @@ struct Screen:Canvas {
             labels[0]="System information";details[0]="Firmware, uptime, memory and restart";
             labels[1]="Personalization";details[1]="Device name and startup artwork";
             labels[2]="About";details[2]="Creator, version and hardware";
-            labels[3]="Reset monitor settings";details[3]="Clear local preferences and saved keys";
+            labels[3]="Settings PIN";details[3]="Change password for touchscreen Settings";
+            labels[4]="Reset monitor settings";details[4]="Clear local preferences and saved keys";
         }
-        for(int i=0;i<4&&labels[i];i++){
-            int y=116+i*82;box(16,y,768,74,14,card);
-            print(36,y+31,labels[i],title,text);fit(36,y+55,details[i],small,dim,670);right(757,y+42,">",title,mint);
+        const bool device=pane==SettingsPane::DeviceGroup;
+        const int row=device?68:82, height=device?62:74;
+        for(int i=0;i<5&&labels[i];i++){
+            int y=116+i*row;box(16,y,768,height,14,card);
+            print(36,y+(device?26:31),labels[i],title,text);fit(36,y+(device?48:55),details[i],small,dim,670);right(757,y+height/2+5,">",title,mint);
         }
     }
     bool tapGroup(int x,int y){
         if(x>=22&&x<148&&y>=64&&y<106){openSettings();return true;}
-        if(x<16||x>=784||y<116||y>=444||(y-116)%82>=74)return false;
-        int i=(y-116)/82;
+        const bool device=pane==SettingsPane::DeviceGroup;
+        const int row=device?68:82,height=device?62:74;
+        if(x<16||x>=784||y<116||y>=116+(device?5:4)*row||(y-116)%row>=height)return false;
+        int i=(y-116)/row;
         if(pane==SettingsPane::DisplayGroup){
             if(i==0)openSettings(SettingsPane::Display);else if(i==1)openSettings(SettingsPane::Schedule);else if(i==2){personalParent=SettingsPane::DisplayGroup;openSettings(SettingsPane::Personalization);}else return false;
         }else if(pane==SettingsPane::AirGroup){
-            if(i==0)openSettings(SettingsPane::Measurements);else if(i==1)openSettings(SettingsPane::Alerts);else if(i==2)page=1;else return false;
+            if(i==0)openSettings(SettingsPane::Measurements);else if(i==1)openSettings(SettingsPane::Alerts);else if(i==2){goHome();page=1;}else return false;
         }else if(pane==SettingsPane::OutdoorGroup){
-            if(i==0)openSettings(SettingsPane::ApiKeys);else if(i==1)openSettings(SettingsPane::Location);else if(i==2){if(outdoorEnabled())page=5;else openSettings(options.wifi?SettingsPane::ApiKeys:SettingsPane::Connectivity);}else return false;
+            if(i==0)openSettings(SettingsPane::ApiKeys);else if(i==1)openSettings(SettingsPane::Location);else if(i==2){if(outdoorVisible()){goHome();page=5;}else openSettings(options.wifi?SettingsPane::ApiKeys:SettingsPane::Connectivity);}else return false;
         }else{
-            if(i==0)openSettings(SettingsPane::Device);else if(i==1){personalParent=SettingsPane::DeviceGroup;openSettings(SettingsPane::Personalization);}else if(i==2)openSettings(SettingsPane::About);else if(i==3)openSettings(SettingsPane::Reset);
+            if(i==0)openSettings(SettingsPane::Device);else if(i==1){personalParent=SettingsPane::DeviceGroup;openSettings(SettingsPane::Personalization);}else if(i==2)openSettings(SettingsPane::About);else if(i==3)openSettings(SettingsPane::ChangePin);else if(i==4)openSettings(SettingsPane::Reset);
         }
         return true;
+    }
+    void pinScreen(bool changing){
+        center(400,86,changing?(pinStage?"Confirm new PIN":"Change settings PIN"):"Unlock settings",title,text);
+        if(changing)control(22,64,126,42,"< Back");
+        const char *help=pinMessage[0]?pinMessage:changing?"Enter a new four-digit PIN.":"Enter your four-digit settings PIN.";
+        center(400,117,help,nav,pinMessage[0]?gold:dim);
+        box(220,132,360,58,12,card);
+        for(int i=0;i<4;++i){int x=319+54*i;disk(x,161,8,i<int(strlen(pinInput))?mint:track);}
+        const char *keys[]={"1","2","3","4","5","6","7","8","9","Clear","0","Enter"};
+        for(int i=0;i<12;i++)control(220+(i%3)*122,202+(i/3)*63,116,56,keys[i],i==11);
+    }
+    bool tapPin(int x,int y,bool changing){
+        if(changing&&x>=22&&x<148&&y>=64&&y<106){backSettings();return true;}
+        if(x<220||x>=580||y<202||y>=447||(x-220)%122>=116||(y-202)%63>=56)return false;
+        const int k=((y-202)/63)*3+(x-220)/122;
+        if(k==9){memset(pinInput,0,sizeof pinInput);pinMessage="";return true;}
+        if(k==11){
+            if(!validPin(pinInput)){pinMessage="Enter all four digits.";return true;}
+            if(!changing){
+                if(strcmp(pinInput,settingsPin)){pinMessage="Incorrect PIN. Try again.";memset(pinInput,0,sizeof pinInput);return true;}
+                page=3;settingsUnlocked=true;openSettings(pinDestination);return true;
+            }
+            if(!pinStage){memcpy(pinNew,pinInput,sizeof pinNew);pinStage=1;pinMessage="";}
+            else if(strcmp(pinNew,pinInput)){pinStage=0;memset(pinNew,0,sizeof pinNew);pinMessage="PINs did not match. Try again.";}
+            else {pinDirty=true;pinMessage="Saving PIN...";}
+            memset(pinInput,0,sizeof pinInput);return true;
+        }
+        if(k>=0&&k<=10&&strlen(pinInput)<4){size_t n=strlen(pinInput);pinInput[n]=k==10?'0':char('1'+k);pinInput[n+1]=0;pinMessage="";return true;}
+        return false;
     }
     void clockFormatScreen(){
         settingHead("Clock format",optionsError?"Save failed":nullptr);
@@ -977,7 +1039,7 @@ struct Screen:Canvas {
     void resetScreen(){
         settingHead("Reset monitor settings");
         box(16,116,768,204,18,card);center(400,165,resetConfirm?"Confirm reset?":"Restore default monitor settings",title,gold);
-        center(400,210,"Clears Wi-Fi, web and API keys, settings and device name.",body,text);
+        center(400,210,"Clears Wi-Fi, web and API keys, settings and PIN.",body,text);
         center(400,249,"Restart in offline mode. Apple Home pairing is separate.",body,dim);
         control(16,340,379,58,"Cancel");control(405,340,379,58,resetConfirm?"Confirm reset":"Reset settings",resetConfirm);
     }
@@ -1072,6 +1134,7 @@ struct Screen:Canvas {
             int n=((y-104)/174)*3+(x-16)/260;if(n>=6)return false;openSettings(categories[n]);return true;
         }
         if(groupPane())return tapGroup(x,y);
+        if(pane==SettingsPane::ChangePin)return tapPin(x,y,true);
         if(pane==SettingsPane::ClockFormat){
             if(x>=22&&x<148&&y>=64&&y<106){backSettings();return true;}
             if(y>=136&&y<184){if(x>=380&&x<560)options.clock24=false;else if(x>=574&&x<754)options.clock24=true;else return false;optionsDirty=true;return true;}
@@ -1100,7 +1163,7 @@ struct Screen:Canvas {
             if(x>=16&&x<784&&y>=116&&y<433&&(y-116)%109<99){
                 int i=(y-116)/109;
                 if(x>=680){if(i==0)options.wifi=!options.wifi;else if(i==1)options.web=!options.web;else options.matter=!options.matter;optionsDirty=true;return true;}
-                if(i==0)netUi=4;else if(i==1)netUi=5;else page=4;
+                if(i==0)netUi=4;else if(i==1)netUi=5;else {goHome();page=4;}
                 return true;
             }
             return false;
@@ -1226,6 +1289,7 @@ struct Screen:Canvas {
             case SettingsPane::DisplayGroup:case SettingsPane::AirGroup:case SettingsPane::OutdoorGroup:case SettingsPane::DeviceGroup:groupScreen();break;
             case SettingsPane::ClockFormat:clockFormatScreen();break;
             case SettingsPane::Reset:resetScreen();break;
+            case SettingsPane::ChangePin:pinScreen(true);break;
             case SettingsPane::Display:displaySettings();break;
             case SettingsPane::Schedule:scheduleSettings();break;
             case SettingsPane::Connectivity:connect(net);break;
@@ -1260,7 +1324,7 @@ struct Screen:Canvas {
         fill(0,0,800,480,bg); header(v,net);
         if(page==0) duo(v,net,now); else if(page==1) all(v);
         else if(page==2) chart(h,now);
-        else if(page==5){if(outdoorEnabled())outside(net);else apiScreen(net);}
+        else if(page==5){if(outdoorVisible())outside(net);else duo(v,net,now);}
         else if(page==6)ranges(v,net.out);
         else if(page==4) {
             if(options.matter&&net.up&&!net.direct)appleHome(net.home);
@@ -1272,7 +1336,9 @@ struct Screen:Canvas {
                 center(400,242,options.matter?"Connect the monitor before pairing with Matter.":"Enable Apple Home in Connectivity to pair.",body,dim);
                 control(220,270,360,75,"Connectivity");
             }
-        } else settingsDraw(v,net,now);
+        } else if(page==7)pinScreen(false);
+        else if(page==3&&settingsUnlocked)settingsDraw(v,net,now);
+        else duo(v,net,now);
     }
 };
 }

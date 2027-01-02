@@ -6,7 +6,7 @@ namespace room {
 // Provider text is quoted before serialization. No location coordinates are exposed.
 // No SSIDs, login details or browser-supplied strings ever enter the JSON.
 struct Json {
-    char data[6144]={};
+    char data[16384]={};
     size_t used=0;
     void add(const char *fmt,...) {
         if(used>=sizeof(data))return;
@@ -79,10 +79,10 @@ struct Json {
         const bool enabled=out.enabled&&(pref?pref->location.api.active():true);
         add(R"(,"outdoor_configured":%s,"outdoor_scale":"%s")",enabled?"true":"false",(pref?pref->location.api.outdoorUS(usa):usa)?"US":"India");
         if(enabled)outside(out);else outside(outdoors::Snapshot{});
-        add(",\"history\":[");
+        add(",\"history_minutes\":1440,\"history_bin_minutes\":5,\"history\":[");
         for(int k=0;k<3;k++) {
             add(k?",[":"[");
-            for(int j=0;j<60;j++) {if(j)add(",");num(model.history.at(now,j,k));}
+            for(int j=0;j<History::graphPoints;j++) {if(j)add(",");num(model.history.graphAt(now,j,k));}
             add("]");
         }
         add("]}");

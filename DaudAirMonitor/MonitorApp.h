@@ -61,6 +61,25 @@ inline void saveApi(){
     bool ok=false;if(p.begin("daud",false)){ok=p.putBytes("api_v1",b,sizeof b)==sizeof b;p.end();}
     memset(b,0,sizeof b);screen.apiSaveError=!ok;if(!ok)Serial.println("API settings could not be saved.");
 }
+inline void loadPin(Preferences &p){
+    char saved[5]{};
+    if(p.getBytesLength("settingspin")==sizeof saved&&p.getBytes("settingspin",saved,sizeof saved)==sizeof saved&&saved[4]==0&&panelui::Screen::validPin(saved))
+        memcpy(screen.settingsPin,saved,sizeof saved);
+    memset(saved,0,sizeof saved);
+}
+inline void savePin(){
+    if(!screen.pinDirty)return;
+    screen.pinDirty=false;
+    Preferences p;bool ok=false;
+    if(panelui::Screen::validPin(screen.pinNew)&&p.begin("daud",false)){
+        ok=p.putBytes("settingspin",screen.pinNew,sizeof screen.pinNew)==sizeof screen.pinNew;p.end();
+    }
+    if(ok)memcpy(screen.settingsPin,screen.pinNew,sizeof screen.settingsPin);
+    memset(screen.pinNew,0,sizeof screen.pinNew);
+    screen.pinStage=0;screen.pinSaveError=!ok;
+    screen.pinMessage=ok?"PIN saved.":"Save failed. Previous PIN retained.";
+    redraw=true;
+}
 inline void loadOptions(Preferences &p){
     using O=deviceprefs::Options;uint8_t b[O::bytes]{};
     size_t n=p.getBytesLength("optionsv1");
@@ -492,7 +511,7 @@ inline void startNetwork() {
     memset(pass,0,sizeof pass);
 }
 inline void clearOutside(){
-    net.out=outdoors::Snapshot{};net.out.enabled=false;screen.hold=panelui::Hold{};
+    net.out=outdoors::Snapshot{};net.out.enabled=false;screen.hold=panelui::Hold{};screen.outdoorOnline=screen.outdoorGrace=false;
     screen.catalog=outdoors::Catalog{};screen.showCatalog=false;screen.queryPending=false;catalogDeadline=0;
 }
 inline void stopNetwork(){
@@ -552,7 +571,10 @@ inline void networkTick(Time now) {
     if(net.up&&running)web.handleClient();
     if(!net.direct){
         if(screen.options.matter&&homePrepared&&roomhome::tick(net.home,model,now,net.up,screen.usa))redraw=true;
-        if(outdoors::tick(net.out,now,net.up))redraw=true;
+        // Keep the last snapshot unchanged while offline; still drain any
+        // in-flight provider result so it cannot replace held values.
+        if(net.up){if(outdoors::tick(net.out,now,true))redraw=true;}
+        else {outdoors::Snapshot ignored=net.out;outdoors::tick(ignored,now,false);}
         if(net.up&&!screen.networkEpoch&&now>=sntpAt){
             if(!outsideSettings::ENABLED||sntpAt!=0)configTime(0,0,"time.cloudflare.com","pool.ntp.org","time.google.com");
             sntpAt=now+60000;
@@ -566,9 +588,9 @@ inline void serialMenu() {
     while(Serial.available()) {
         int b=Serial.read();
         if(b=='W'||b=='w'){displayRules.wake(board::clockMs());redraw=true;continue;}
-        if(b=='7'){screen.openSettings();displayRules.wake(board::clockMs());redraw=true;continue;}
+        if(b=='7'){screen.goHome();screen.openSettings();displayRules.wake(board::clockMs());redraw=true;continue;}
         if(b=='6') {
-            if(screen.outdoorEnabled()){screen.goHome();screen.page=5;}else screen.openSettings(panelui::Screen::SettingsPane::ApiKeys);redraw=true;
+            if(screen.outdoorVisible()){screen.goHome();screen.page=5;}else screen.openSettings(panelui::Screen::SettingsPane::ApiKeys);redraw=true;
             const auto &s=net.out;
             Serial.printf("Outside | %s | US %s | India %s | %s\n",s.place,
                 s.hasUs()?s.source():"No fresh US AQI",
@@ -581,16 +603,16 @@ inline void serialMenu() {
         }
         if(b=='5') {
             if(!screen.options.matter||!screen.options.wifi||net.direct||!net.up) Serial.println("Enable Apple Home and connect to home Wi-Fi first.");
-            else {screen.goHome();screen.page=4;redraw=true;roomhome::request(net.home,true);}
+            else {screen.goHome();screen.openSettings(panelui::Screen::SettingsPane::Connectivity);redraw=true;}
             continue;
         }
         if(b<'1' || b>'4') continue;
-        if(b=='4')screen.openSettings(panelui::Screen::SettingsPane::Connectivity);
+        if(b=='4'){screen.goHome();screen.openSettings(panelui::Screen::SettingsPane::Connectivity);}
         else {screen.goHome();screen.page=b-'1';}
         redraw=true;
         if(b=='4') {
             if(!net.up) {Serial.println("No network yet.");continue;}
-            if(net.direct) Serial.printf("Network %s, Wi-Fi password %s\n",net.apName,net.apKey);
+            if(net.direct) Serial.println("Direct Wi-Fi details are in PIN-protected Connectivity.");
             if(running)Serial.println(net.url);else Serial.println("Local web server is off.");
             if(net.login) Serial.println("Browser user air. The web password is in Settings > Connectivity.");
         }
@@ -603,7 +625,10 @@ inline void paint(Time now) {
     paintedMode=mode;painted=true;
     redraw=false;paintAt=now+1800;
     if(!display.stage)return;
-    if(mode==panelprefs::Mode::Off||mode==panelprefs::Mode::Clock)screen.reveal=false;
+    if(mode==panelprefs::Mode::Off||mode==panelprefs::Mode::Clock){
+        screen.reveal=false;
+        if(screen.page==3||screen.page==7||screen.page==4)screen.goHome();
+    }
     if(mode==panelprefs::Mode::Off){
         // Only the backlight enable changes. Sensor, touch, Wi-Fi, Matter,
         // LCD clock and DMA all keep running. No full-screen draws asleep.
@@ -654,6 +679,7 @@ inline void begin() {
     display.begin(touch);screen.pix=display.stage;
     screen.touchAvailable=touch.address!=0;
     defaultCustom();
+    if(!model.history.begin())Serial.println("24-hour history memory unavailable; live monitoring continues.");
     Preferences prefs;
     if(prefs.begin("daud", true)) {
         screen.preferredUSA=prefs.getBool("usa", true);
@@ -661,7 +687,7 @@ inline void begin() {
         loadTimePrefs(prefs);
         loadCustom(prefs);
         loadApi(prefs);
-        loadOptions(prefs);
+        loadOptions(prefs);loadPin(prefs);
         prefs.end();
     }
     enforceScale();
@@ -711,14 +737,17 @@ inline void tick() {
                       double(v.raw[room::PM25]),double(v.raw[room::PM10]),double(v.raw[room::CO2]),
                       screen.usa?guide::outsideAQI(shown).word:room::label(shown),screen.usa?"US":"India");
     }
+    if(screen.syncOutdoor(now,net.up&&!net.direct))redraw=true;
     int x=0,y=0;
-    if(touch.poll(now,x,y)){
+    const auto prior=painted?paintedMode:displayMode(now);
+    const bool waking=prior==panelprefs::Mode::Off||prior==panelprefs::Mode::Clock;
+    if(touch.poll(now,x,y,screen.page==0&&!waking?500:0)){
         // Wake from what is actually painted, so a tap on a black or
         // clock screen never reaches a hidden navigation/action target.
-        const auto prior=painted?paintedMode:displayMode(now);
         if(displayRules.touch(now,prior))redraw=true;
         else if(screen.tap(x,y,net.up && !net.direct,&net))redraw=true;
     }
+    savePin();
     applyOptions();resetMonitor();
     applyTimeAction(now);
     customTick(now);
@@ -776,7 +805,7 @@ inline void tick() {
         else {screen.hold.wide=false; screen.hold.missingAt=0;}
         redraw=true;
     }
-    if(screen.hold.update(now, screen.options.wifi && !net.direct && net.out.enabled && net.out.hasScale(screen.outdoorUS())))
+    if(screen.hold.update(now, screen.options.wifi && net.up && !net.direct && net.out.enabled && net.out.hasScale(screen.outdoorUS())))
         redraw=true;
     if(screen.askJoin) {
         screen.askJoin=false;
@@ -795,6 +824,7 @@ inline void tick() {
     if(redraw || now>=paintAt) paint(now);
     scanTick();
     networkTick(board::clockMs());
+    if(screen.syncOutdoor(board::clockMs(),net.up&&!net.direct))redraw=true;
     delay(3);
 }
 }

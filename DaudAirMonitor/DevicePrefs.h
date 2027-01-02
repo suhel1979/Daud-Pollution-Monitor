@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 namespace deviceprefs {
-constexpr char version[]="1.5";
+constexpr char version[]="1.6";
 constexpr char author[]="Suhel Daud";
 inline bool printable(const char *s,size_t cap,bool required=false){
     const char *end=(const char*)memchr(s,0,cap);
